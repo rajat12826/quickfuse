@@ -5,7 +5,7 @@ Blazing-fast, typo-tolerant fuzzy search for Node.js, written in Rust with **Fus
 ## Install
 
 ```bash
-npm install @rajatparihar26/quickfuse
+npm install quickfuse
 ```
 
 Works with zero Rust toolchain required (pre-built native binaries for Linux x64/ARM64/musl, macOS x64/ARM64, and Windows x64).
@@ -13,9 +13,9 @@ Works with zero Rust toolchain required (pre-built native binaries for Linux x64
 ## Quick start
 
 ```js
-const Fuse = require('@rajatparihar26/quickfuse')
+const Fuse = require('quickfuse')
 // or ESM:
-// import Fuse from '@rajatparihar26/quickfuse'
+// import Fuse from 'quickfuse'
 
 const fuse = new Fuse(books, {
   keys: [{ name: 'title', weight: 2 }, 'author.name', 'tags'],

@@ -1,5 +1,5 @@
 {
-  "name": "@rajatparihar26/quickfuse",
+  "name": "quickfuse",
   "version": "0.1.0",
   "description": "Drop-in style, blazing-fast typo-tolerant fuzzy search for Node.js, written in Rust",
   "main": "js/index.js",
@@ -39,6 +39,7 @@
   ],
   "napi": {
     "binaryName": "quickfuse",
+    "packageName": "@rajatparihar26/quickfuse",
     "targets": [
       "x86_64-unknown-linux-gnu",
       "x86_64-unknown-linux-musl",
