@@ -1,5 +1,5 @@
 {
-  "name": "@rajat12826/quickfuse",
+  "name": "@rajatparihar26/quickfuse",
   "version": "0.1.0",
   "description": "Drop-in style, blazing-fast typo-tolerant fuzzy search for Node.js, written in Rust",
   "main": "js/index.js",
