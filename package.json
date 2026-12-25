@@ -1,0 +1,69 @@
+{
+  "name": "@rajat12826/quickfuse",
+  "version": "0.1.0",
+  "description": "Drop-in style, blazing-fast typo-tolerant fuzzy search for Node.js, written in Rust",
+  "main": "js/index.js",
+  "module": "js/index.mjs",
+  "types": "js/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./js/index.d.ts",
+      "browser": "./js/browser.js",
+      "import": "./js/index.mjs",
+      "require": "./js/index.js"
+    }
+  },
+  "browser": "./js/browser.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rajat12826/quickfuse.git"
+  },
+  "files": [
+    "js",
+    "binding.js",
+    "binding.d.ts",
+    "LICENSE",
+    "README.md"
+  ],
+  "keywords": [
+    "fuzzy",
+    "search",
+    "fuse",
+    "fuse.js",
+    "rust",
+    "napi",
+    "damerau-levenshtein",
+    "myers",
+    "fast"
+  ],
+  "napi": {
+    "binaryName": "quickfuse",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc",
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin"
+    ]
+  },
+  "scripts": {
+    "build": "napi build --platform --release --js binding.js --dts binding.d.ts",
+    "build:debug": "napi build --platform --js binding.js --dts binding.d.ts",
+    "test": "node --test __test__/*.test.js",
+    "test:rust": "cargo test --release",
+    "bench": "node bench/bench.js",
+    "check": "cargo test --release && npm test"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3",
+    "fuse.js": "^7"
+  }
+}
