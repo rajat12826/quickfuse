@@ -108,7 +108,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: 'https://registry.npmjs.org'
+      - name: Upgrade npm for OIDC Trusted Publishing (requires npm >= 11.5.1)
+        run: npm install -g npm@latest && npm -v
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
@@ -117,12 +118,24 @@ jobs:
       - run: cp -r artifacts/wasm wasm
       - run: npx napi create-npm-dirs
       - run: npx napi artifacts --output-dir artifacts --npm-dir npm
-      - name: Populate optionalDependencies and publish platform packages
-        run: npx napi pre-publish -t npm --npm-dir npm --no-gh-release
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_ACCESS: public
-      - name: Publish main wrapper package
-        run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Populate optionalDependencies
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.optionalDependencies = {
+              "@rajatparihar26/quickfuse-linux-x64-gnu": p.version,
+              "@rajatparihar26/quickfuse-linux-x64-musl": p.version,
+              "@rajatparihar26/quickfuse-linux-arm64-gnu": p.version,
+              "@rajatparihar26/quickfuse-win32-x64-msvc": p.version,
+              "@rajatparihar26/quickfuse-darwin-arm64": p.version,
+              "@rajatparihar26/quickfuse-darwin-x64": p.version,
+            };
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+          '
+      - name: Publish platform packages and quickfuse via OIDC Trusted Publishing
+        run: |
+          for d in npm/* .; do
+            echo "=== Publishing $d ==="
+            (cd "$d" && npm publish --provenance --access public)
+          done

@@ -11,7 +11,8 @@ let initPromise = null
 export async function init(moduleOrPath) {
   if (initialized) return
   if (!initPromise) {
-    initPromise = initWasm(moduleOrPath).then(() => {
+    const arg = moduleOrPath !== undefined ? { module_or_path: moduleOrPath } : undefined
+    initPromise = initWasm(arg).then(() => {
       initialized = true
     })
   }
