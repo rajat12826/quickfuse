@@ -6,9 +6,11 @@ use crate::matcher::{
     parse_extended_query, parse_fuzzy_query, SearchTerm, TermKind,
 };
 use crate::token::{tokenize_default, InvertedIndex};
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 const SCORE_FLOOR: f64 = 0.001;
+#[cfg(feature = "parallel")]
 const PARALLEL_FROM: usize = 4_000;
 
 #[derive(Clone, Copy)]
@@ -1110,11 +1112,14 @@ impl IndexData {
             Some((doc, doc_score, hit_refs))
         };
 
+        #[cfg(feature = "parallel")]
         let mut all: Vec<_> = if self.num_docs >= PARALLEL_FROM {
             (0..self.num_docs).into_par_iter().filter_map(eval_doc).collect()
         } else {
             (0..self.num_docs).filter_map(eval_doc).collect()
         };
+        #[cfg(not(feature = "parallel"))]
+        let mut all: Vec<_> = (0..self.num_docs).filter_map(eval_doc).collect();
 
         let order = |a: &(usize, f64, Vec<_>), b: &(usize, f64, Vec<_>)| {
             if o.should_sort {
@@ -1164,11 +1169,14 @@ impl IndexData {
                 .map(|(score, extra, gi, hits)| (doc, score, extra, gi, hits))
         };
 
+        #[cfg(feature = "parallel")]
         let mut all: Vec<_> = if self.num_docs >= PARALLEL_FROM {
             (0..self.num_docs).into_par_iter().filter_map(run).collect()
         } else {
             (0..self.num_docs).filter_map(run).collect()
         };
+        #[cfg(not(feature = "parallel"))]
+        let mut all: Vec<_> = (0..self.num_docs).filter_map(run).collect();
 
         let order = |a: &(usize, f64, usize, usize, Vec<_>), b: &(usize, f64, usize, usize, Vec<_>)| {
             if o.should_sort {
@@ -1305,11 +1313,14 @@ impl IndexData {
             self.eval_logical(doc, &compiled, o, with_spans, &mut spans)
                 .map(|(score, extra)| (doc, score, extra, spans))
         };
+        #[cfg(feature = "parallel")]
         let mut all: Vec<_> = if self.num_docs >= PARALLEL_FROM {
             (0..self.num_docs).into_par_iter().filter_map(run).collect()
         } else {
             (0..self.num_docs).filter_map(run).collect()
         };
+        #[cfg(not(feature = "parallel"))]
+        let mut all: Vec<_> = (0..self.num_docs).filter_map(run).collect();
         let order = |a: &(usize, f64, usize, Vec<Span>), b: &(usize, f64, usize, Vec<Span>)| {
             if o.should_sort {
                 a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0))
@@ -1339,17 +1350,17 @@ impl IndexData {
         limit: usize,
         with_spans: bool,
     ) -> Vec<Vec<Found>> {
+        #[cfg(feature = "parallel")]
         if queries.len() >= 4 {
-            queries
+            return queries
                 .par_iter()
                 .map(|q| self.search(q, o, limit, with_spans))
-                .collect()
-        } else {
-            queries
-                .iter()
-                .map(|q| self.search(q, o, limit, with_spans))
-                .collect()
+                .collect();
         }
+        queries
+            .iter()
+            .map(|q| self.search(q, o, limit, with_spans))
+            .collect()
     }
 }
 

@@ -1,9 +1,15 @@
-//! Thin N-API layer. All matching and ranking logic lives in index.rs, matcher.rs, and token.rs.
+//! Thin native (N-API) and WebAssembly (wasm-bindgen) binding layers.
+//! All matching and ranking logic lives in pure-Rust index.rs, matcher.rs, and token.rs.
 mod index;
 mod matcher;
 mod token;
 
-use index::{Found, IndexData, LogicalQuery, Options};
+#[cfg(feature = "wasm")]
+mod wasm;
+
+#[cfg(feature = "napi")]
+mod native_api {
+use crate::index::{self, Found, IndexData, LogicalQuery, Options};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::sync::{Arc, Mutex};
@@ -529,3 +535,7 @@ impl NativeIndex {
         Arc::make_mut(&mut guard).remove_many(idx);
     }
 }
+}
+
+#[cfg(feature = "napi")]
+pub use native_api::*;

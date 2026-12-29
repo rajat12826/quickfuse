@@ -1,7 +1,7 @@
 {
   "name": "quickfuse",
-  "version": "0.1.0",
-  "description": "Drop-in style, blazing-fast typo-tolerant fuzzy search for Node.js, written in Rust",
+  "version": "0.2.0",
+  "description": "Blazing-fast, Fuse.js-compatible typo-tolerant fuzzy search for Node.js & browsers — powered by Rust (N-API + WebAssembly)",
   "main": "js/index.js",
   "module": "js/index.mjs",
   "types": "js/index.d.ts",
@@ -11,6 +11,11 @@
       "browser": "./js/browser.js",
       "import": "./js/index.mjs",
       "require": "./js/index.js"
+    },
+    "./wasm": {
+      "types": "./js/wasm.d.ts",
+      "import": "./js/wasm.mjs",
+      "default": "./js/wasm.mjs"
     }
   },
   "browser": "./js/browser.js",
@@ -19,8 +24,13 @@
     "type": "git",
     "url": "git+https://github.com/rajat12826/quickfuse.git"
   },
+  "homepage": "https://github.com/rajat12826/quickfuse#readme",
+  "bugs": {
+    "url": "https://github.com/rajat12826/quickfuse/issues"
+  },
   "files": [
     "js",
+    "wasm",
     "binding.js",
     "binding.d.ts",
     "LICENSE",
@@ -28,13 +38,24 @@
   ],
   "keywords": [
     "fuzzy",
+    "fuzzy-search",
     "search",
     "fuse",
     "fuse.js",
+    "fusejs",
     "rust",
+    "wasm",
+    "webassembly",
     "napi",
+    "nodejs",
+    "browser",
+    "typescript",
+    "typo-tolerant",
     "damerau-levenshtein",
     "myers",
+    "bm25",
+    "tfidf",
+    "autocomplete",
     "fast"
   ],
   "napi": {

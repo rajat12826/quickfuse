@@ -191,7 +191,7 @@ function makeTokenizer(tokenize, cs, id) {
 }
 
 class BrowserFuse {
-  static version = '0.1.0'
+  static version = '0.2.0'
   static config = DEFAULT_CONFIG
   static use = () => {}
   static match = matchSingle
