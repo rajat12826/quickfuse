@@ -1,6 +1,6 @@
 {
   "name": "quickfuse",
-  "version": "0.2.1-rc.0",
+  "version": "0.2.1",
   "description": "Fast, Fuse.js v7-compatible typo-tolerant fuzzy search for Node.js & browsers — powered by Rust (N-API + WebAssembly)",
   "main": "js/index.js",
   "module": "js/index.mjs",

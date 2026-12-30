@@ -179,7 +179,7 @@ const fuse = new Fuse(books, { keys: ['title', 'author.name'] }, loaded)
 
 ## Benchmarks
 
-Apples-to-apples against `fuse.js` v7 (`threshold: 0.4`, `limit: 10`) on **Linux x64 desktop Node.js 22.21** (release build). Reproduce with `npm run bench`. For separate WASM `init()` / build / search / peak linear-memory numbers on Node, run `npm run bench:wasm` (after building `wasm/`). Physical mid-range mobile phone benchmarks are not yet published.
+Apples-to-apples against `fuse.js` v7 (`threshold: 0.4`, `limit: 10`) on **Linux x64 desktop Node.js 22.21** (release build). Reproduce with `npm run bench`. For separate WASM `compile` / `instantiate` / build / search / peak linear-memory numbers on Node, run `npm run bench:wasm` (after building `wasm/`).
 
 ### Flat strings (fuzzy typo `"servr"`)
 
@@ -210,6 +210,21 @@ Apples-to-apples against `fuse.js` v7 (`threshold: 0.4`, `limit: 10`) on **Linux
 |---|---:|---:|---:|
 | Extended `"^react !cache"` | 0.33 ms | 1.66 ms | **5.0×** |
 | Batch (8 queries) | 2.90 ms | 91.46 ms | **31.6×** |
+
+### Mobile Browser WASM (`quickfuse/wasm` vs `fuse.js@7.5.0`)
+
+Measured on **Google Pixel 7a** (Android 17, Chrome 159, single-threaded WASM, `251.6 KB` raw served with gzip + `Cache-Control: public, max-age=31536000, immutable` over local Wi-Fi; median of 3 builds / 5 searches). *Budget/older phones will be slower; for 50k+ items, run `quickfuse/wasm` inside a Web Worker.*
+
+| Visit | `fetch` | `compile` | `instantiate` | Total | Init WASM mem |
+|---|---:|---:|---:|---:|---:|
+| Cold | 68.5 ms | 8.2 ms | 2.5 ms | 79.2 ms | 1.06 MB |
+| Warm (cached) | **9.3 ms** | **5.2 ms** | **1.7 ms** | **16.2 ms** | 1.06 MB |
+
+| Items | Peak WASM mem | Build (cold / warm) | Fuzzy `"servr"` search (cold / warm) |
+|---:|---:|---|---|
+| 1k | 1.31 MB | 3.1 vs 4.0 ms (1.3×) / 6.4 vs 6.5 ms (1.0×) | **1.20 vs 5.00 ms (4.2×)** / **1.90 vs 6.10 ms (3.2×)** |
+| 10k | 2.88 MB | **9.0 vs 12.4 ms (1.4×)** / 12.7 vs 14.0 ms (1.1×) | **4.00 vs 30.30 ms (7.6×)** / **5.10 vs 30.20 ms (5.9×)** |
+| 50k | 11.38 MB | **40.2 vs 61.5 ms (1.5×)** / 55.5 vs 64.3 ms (1.2×) | **19.40 vs 148.80 ms (7.7×)** / **19.60 vs 152.10 ms (7.8×)** |
 
 ---
 

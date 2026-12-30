@@ -415,7 +415,7 @@ export class Fuse {
   #keyIndexByName
   #tokenizer
 
-  static version = '0.2.1-rc.0'
+  static version = '0.2.1'
   static config = DEFAULT_CONFIG
   static parseQuery = parseQueryAst
   static use = () => {}
