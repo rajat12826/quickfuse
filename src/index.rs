@@ -95,6 +95,9 @@ pub struct IndexData {
     /// Only allocated when `use_token_search` is enabled.
     inverted: Option<InvertedIndex>,
     use_token_search: bool,
+    /// When true, JS supplies tokens via `set_custom_tokens` / `add_custom_tokens_for_doc`,
+    /// so Rust skips `tokenize_default` during bulk build and `add_doc` / `add_flat`.
+    has_custom_tokenizer: bool,
 }
 
 /// Fast single-pass ASCII word counter & lowercaser; avoids double scans on build.
@@ -138,6 +141,7 @@ impl IndexData {
         case_sensitive: bool,
         ignore_diacritics: bool,
         use_token_search: bool,
+        has_custom_tokenizer: bool,
     ) -> Self {
         let num_keys = num_keys.max(1);
         let weights = normalize_weights(weights, num_keys);
@@ -153,6 +157,7 @@ impl IndexData {
             slots: Vec::new(),
             inverted: use_token_search.then(InvertedIndex::new),
             use_token_search,
+            has_custom_tokenizer,
         }
     }
 
@@ -162,9 +167,17 @@ impl IndexData {
         case_sensitive: bool,
         ignore_diacritics: bool,
         use_token_search: bool,
+        has_custom_tokenizer: bool,
     ) -> Self {
         if joined.is_empty() {
-            return Self::new(1, vec![1.0], case_sensitive, ignore_diacritics, use_token_search);
+            return Self::new(
+                1,
+                vec![1.0],
+                case_sensitive,
+                ignore_diacritics,
+                use_token_search,
+                has_custom_tokenizer,
+            );
         }
         let approx_n = joined.bytes().filter(|&b| b == 0).count() + 1;
         let mut idx = Self {
@@ -179,10 +192,12 @@ impl IndexData {
             slots: Vec::with_capacity(approx_n),
             inverted: use_token_search.then(InvertedIndex::new),
             use_token_search,
+            has_custom_tokenizer,
         };
+        let default_tok = idx.use_token_search && !idx.has_custom_tokenizer;
         for (i, raw) in joined.split('\0').enumerate() {
             idx.push_field(raw);
-            if idx.use_token_search {
+            if default_tok {
                 let toks = tokenize_default(raw, case_sensitive, ignore_diacritics);
                 if let Some(inv) = idx.inverted.as_mut() {
                     inv.add_field_tokens(i, 0, 0, &toks);
@@ -194,6 +209,7 @@ impl IndexData {
     }
 
     /// Ultra-fast multi-key CSR constructor from ONE `\0`-joined string + `counts`.
+    #[allow(clippy::too_many_arguments)]
     pub fn from_csr_joined(
         num_keys: usize,
         weights: Vec<f64>,
@@ -202,6 +218,7 @@ impl IndexData {
         case_sensitive: bool,
         ignore_diacritics: bool,
         use_token_search: bool,
+        has_custom_tokenizer: bool,
     ) -> Self {
         let num_keys = num_keys.max(1);
         let num_docs = counts.len() / num_keys;
@@ -218,7 +235,9 @@ impl IndexData {
             slots: Vec::with_capacity(num_docs * num_keys),
             inverted: use_token_search.then(InvertedIndex::new),
             use_token_search,
+            has_custom_tokenizer,
         };
+        let default_tok = idx.use_token_search && !idx.has_custom_tokenizer;
         let mut vi = 0usize;
         let mut val_iter = joined.split('\0');
         for (slot_i, &c) in counts.iter().take(num_docs * num_keys).enumerate() {
@@ -228,7 +247,7 @@ impl IndexData {
             for local_v in 0..c as usize {
                 if let Some(raw) = val_iter.next() {
                     idx.push_field(raw);
-                    if idx.use_token_search {
+                    if default_tok {
                         let toks = tokenize_default(raw, case_sensitive, ignore_diacritics);
                         if let Some(inv) = idx.inverted.as_mut() {
                             inv.add_field_tokens(doc_i, key_i, local_v, &toks);
@@ -248,6 +267,7 @@ impl IndexData {
         case_sensitive: bool,
         ignore_diacritics: bool,
         use_token_search: bool,
+        has_custom_tokenizer: bool,
     ) -> Self {
         let n = values.len();
         let total_bytes: usize = values.iter().map(|s| s.len()).sum();
@@ -263,10 +283,12 @@ impl IndexData {
             slots: Vec::with_capacity(n),
             inverted: use_token_search.then(InvertedIndex::new),
             use_token_search,
+            has_custom_tokenizer,
         };
+        let default_tok = idx.use_token_search && !idx.has_custom_tokenizer;
         for (i, raw) in values.into_iter().enumerate() {
             idx.push_field(&raw);
-            if idx.use_token_search {
+            if default_tok {
                 let toks = tokenize_default(&raw, case_sensitive, ignore_diacritics);
                 if let Some(inv) = idx.inverted.as_mut() {
                     inv.add_field_tokens(i, 0, 0, &toks);
@@ -280,6 +302,7 @@ impl IndexData {
     /// Build from flattened multi-key CSR arrays (no nested JS arrays!).
     /// `counts` has length `num_docs * num_keys`: number of string values in `(doc, key)`.
     /// `values` has length equal to `sum(counts)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn from_flat_csr(
         num_keys: usize,
         weights: Vec<f64>,
@@ -288,6 +311,7 @@ impl IndexData {
         case_sensitive: bool,
         ignore_diacritics: bool,
         use_token_search: bool,
+        has_custom_tokenizer: bool,
     ) -> Self {
         let num_keys = num_keys.max(1);
         let num_docs = counts.len() / num_keys;
@@ -304,7 +328,9 @@ impl IndexData {
             slots: Vec::with_capacity(num_docs * num_keys),
             inverted: use_token_search.then(InvertedIndex::new),
             use_token_search,
+            has_custom_tokenizer,
         };
+        let default_tok = idx.use_token_search && !idx.has_custom_tokenizer;
         let mut vi = 0usize;
         let mut val_iter = values.into_iter();
         for (slot_i, &c) in counts.iter().take(num_docs * num_keys).enumerate() {
@@ -314,7 +340,7 @@ impl IndexData {
             for local_v in 0..c as usize {
                 if let Some(raw) = val_iter.next() {
                     idx.push_field(&raw);
-                    if idx.use_token_search {
+                    if default_tok {
                         let toks = tokenize_default(&raw, case_sensitive, ignore_diacritics);
                         if let Some(inv) = idx.inverted.as_mut() {
                             inv.add_field_tokens(doc_i, key_i, local_v, &toks);
@@ -347,6 +373,7 @@ impl IndexData {
             }
         }
         self.use_token_search = true;
+        self.has_custom_tokenizer = true;
         self.inverted = Some(inv);
     }
 
@@ -416,12 +443,13 @@ impl IndexData {
     /// Append one document (slice of values per key, length == `num_keys`).
     pub fn add_doc(&mut self, per_key_values: Vec<Vec<String>>) {
         let doc_i = self.num_docs;
+        let default_tok = self.use_token_search && !self.has_custom_tokenizer;
         for k in 0..self.num_keys {
             let start = self.fields.len() as u32;
             if let Some(vals) = per_key_values.get(k) {
                 for (vi, raw) in vals.iter().enumerate() {
                     self.push_field(raw);
-                    if self.use_token_search {
+                    if default_tok {
                         let toks = tokenize_default(raw, self.case_sensitive, self.ignore_diacritics);
                         if let Some(inv) = self.inverted.as_mut() {
                             inv.add_field_tokens(doc_i, k, vi, &toks);
@@ -440,7 +468,7 @@ impl IndexData {
         let doc_i = self.num_docs;
         let start = self.fields.len() as u32;
         self.push_field(&raw);
-        if self.use_token_search {
+        if self.use_token_search && !self.has_custom_tokenizer {
             let toks = tokenize_default(&raw, self.case_sensitive, self.ignore_diacritics);
             if let Some(inv) = self.inverted.as_mut() {
                 inv.add_field_tokens(doc_i, 0, 0, &toks);
@@ -461,6 +489,62 @@ impl IndexData {
         }
     }
 
+    /// Reclaim dead arena bytes and field metadata when more than half of `fields` are unreferenced.
+    fn maybe_compact(&mut self) {
+        let live_fields: usize = self.slots.iter().map(|s| s.count as usize).sum();
+        let dead_fields = self.fields.len().saturating_sub(live_fields);
+        if dead_fields <= live_fields {
+            return;
+        }
+        if live_fields == 0 {
+            self.ascii_bytes.clear();
+            self.ascii_bytes.shrink_to_fit();
+            self.unicode_chars.clear();
+            self.unicode_chars.shrink_to_fit();
+            self.fields.clear();
+            self.fields.shrink_to_fit();
+            self.slots.shrink_to_fit();
+            return;
+        }
+        let mut ascii_cap = 0usize;
+        let mut unicode_cap = 0usize;
+        for slot in &self.slots {
+            let s = slot.start as usize;
+            for meta in &self.fields[s..s + slot.count as usize] {
+                if meta.is_ascii {
+                    ascii_cap += meta.len as usize;
+                } else {
+                    unicode_cap += meta.len as usize;
+                }
+            }
+        }
+        let mut new_ascii = Vec::with_capacity(ascii_cap);
+        let mut new_unicode = Vec::with_capacity(unicode_cap);
+        let mut new_fields = Vec::with_capacity(live_fields);
+        for slot in &mut self.slots {
+            let old_start = slot.start as usize;
+            let count = slot.count as usize;
+            let new_start = new_fields.len() as u32;
+            for &orig_meta in &self.fields[old_start..old_start + count] {
+                let mut meta = orig_meta;
+                let off = meta.offset as usize;
+                let len = meta.len as usize;
+                if meta.is_ascii {
+                    meta.offset = new_ascii.len() as u32;
+                    new_ascii.extend_from_slice(&self.ascii_bytes[off..off + len]);
+                } else {
+                    meta.offset = new_unicode.len() as u32;
+                    new_unicode.extend_from_slice(&self.unicode_chars[off..off + len]);
+                }
+                new_fields.push(meta);
+            }
+            slot.start = new_start;
+        }
+        self.ascii_bytes = new_ascii;
+        self.unicode_chars = new_unicode;
+        self.fields = new_fields;
+    }
+
     pub fn remove_at(&mut self, i: usize) {
         if i >= self.num_docs {
             return;
@@ -472,6 +556,7 @@ impl IndexData {
         let s = i * self.num_keys;
         self.slots.drain(s..s + self.num_keys);
         self.num_docs -= 1;
+        self.maybe_compact();
     }
 
     /// Remove multiple sorted or unsorted document indices in one pass.
@@ -508,6 +593,7 @@ impl IndexData {
         }
         self.slots.truncate(write * nk);
         self.num_docs = write;
+        self.maybe_compact();
     }
 
     #[inline]
@@ -602,7 +688,7 @@ impl IndexData {
                 let ok = if meta.is_ascii {
                     term.text_bytes
                         .as_deref()
-                        .map_or(false, |tb| self.field_ascii(meta) == tb)
+                        .is_some_and(|tb| self.field_ascii(meta) == tb)
                 } else {
                     self.field_chars(meta) == term.text_chars.as_slice()
                 };
@@ -612,7 +698,7 @@ impl IndexData {
                 let ok = if meta.is_ascii {
                     term.text_bytes
                         .as_deref()
-                        .map_or(false, |tb| self.field_ascii(meta).starts_with(tb))
+                        .is_some_and(|tb| self.field_ascii(meta).starts_with(tb))
                 } else {
                     self.field_chars(meta).starts_with(&term.text_chars)
                 };
@@ -622,7 +708,7 @@ impl IndexData {
                 let ok = if meta.is_ascii {
                     term.text_bytes
                         .as_deref()
-                        .map_or(false, |tb| self.field_ascii(meta).ends_with(tb))
+                        .is_some_and(|tb| self.field_ascii(meta).ends_with(tb))
                 } else {
                     self.field_chars(meta).ends_with(&term.text_chars)
                 };
@@ -640,7 +726,7 @@ impl IndexData {
                 if meta.is_ascii {
                     term.text_bytes
                         .as_deref()
-                        .map_or(false, |tb| find_exact_bytes(self.field_ascii(meta), tb).is_some())
+                        .is_some_and(|tb| find_exact_bytes(self.field_ascii(meta), tb).is_some())
                 } else {
                     find_exact_chars(self.field_chars(meta), &term.text_chars).is_some()
                 }
@@ -649,7 +735,7 @@ impl IndexData {
                 if meta.is_ascii {
                     term.text_bytes
                         .as_deref()
-                        .map_or(false, |tb| self.field_ascii(meta).starts_with(tb))
+                        .is_some_and(|tb| self.field_ascii(meta).starts_with(tb))
                 } else {
                     self.field_chars(meta).starts_with(&term.text_chars)
                 }
@@ -658,7 +744,7 @@ impl IndexData {
                 if meta.is_ascii {
                     term.text_bytes
                         .as_deref()
-                        .map_or(false, |tb| self.field_ascii(meta).ends_with(tb))
+                        .is_some_and(|tb| self.field_ascii(meta).ends_with(tb))
                 } else {
                     self.field_chars(meta).ends_with(&term.text_chars)
                 }
@@ -1084,7 +1170,7 @@ impl IndexData {
                     } else {
                         SCORE_FLOOR
                     };
-                    if key_best.as_ref().map_or(true, |(bs, ..)| field_score < *bs) {
+                    if key_best.as_ref().is_none_or(|(bs, ..)| field_score < *bs) {
                         key_best = Some((field_score, vi, meta.norm, field_hits));
                     }
                 }
@@ -1374,6 +1460,7 @@ pub fn match_single(pattern: &str, text: &str, o: Options) -> (bool, f64, bool, 
         o.is_case_sensitive,
         o.ignore_diacritics,
         o.use_token_search,
+        false,
     );
     let hits = idx.search(pattern, o, 1, true);
     if let Some(h) = hits.into_iter().next() {
@@ -1439,7 +1526,7 @@ mod tests {
                 values.push(t.to_string());
             }
         }
-        IndexData::from_flat_csr(3, vec![2.0, 1.0, 0.5], &counts, values, false, false, false)
+        IndexData::from_flat_csr(3, vec![2.0, 1.0, 0.5], &counts, values, false, false, false, false)
     }
 
     #[test]
@@ -1463,6 +1550,7 @@ mod tests {
                 "man in the arena".into(),
                 "oldtimer".into(),
             ],
+            false,
             false,
             false,
             false,
@@ -1492,6 +1580,7 @@ mod tests {
             false,
             false,
             false,
+            false,
         );
         let res = idx.search("alpha", default_opts(), 10, false);
         assert_eq!(res.len(), 1);
@@ -1509,6 +1598,7 @@ mod tests {
             false,
             false,
             true,
+            false,
         );
         let mut o = default_opts();
         o.use_token_search = true;
@@ -1688,5 +1778,51 @@ mod tests {
             cases.len(),
             failures.join("\n")
         );
+    }
+
+    #[test]
+    fn compaction_reclaims_dead_arenas_and_preserves_hits() {
+        let docs: Vec<String> = (0..200).map(|i| format!("document-{i}-payload-data")).collect();
+        let mut idx = IndexData::from_flat_strings(docs, false, false, false, false);
+        let initial_bytes = idx.ascii_bytes.len();
+        let remove_ids: Vec<usize> = (0..180).collect();
+        idx.remove_many(remove_ids);
+        assert_eq!(idx.num_docs, 20);
+        assert!(idx.ascii_bytes.len() < initial_bytes / 4);
+        assert_eq!(idx.fields.len(), 20);
+        let res = idx.search("document-199", default_opts(), 5, true);
+        assert!(!res.is_empty());
+        assert_eq!(res[0].doc, 19);
+        assert!(!res[0].spans.is_empty());
+
+        // Removing everything drops arenas completely
+        let rest: Vec<usize> = (0..20).collect();
+        idx.remove_many(rest);
+        assert_eq!(idx.num_docs, 0);
+        assert_eq!(idx.ascii_bytes.len(), 0);
+        assert_eq!(idx.unicode_chars.len(), 0);
+        assert_eq!(idx.fields.len(), 0);
+    }
+
+    #[test]
+    fn custom_tokenizer_skips_default_indexing() {
+        let mut idx = IndexData::from_flat_strings(
+            vec!["alpha beta".into()],
+            false,
+            false,
+            true,
+            true,
+        );
+        let inv = idx.inverted.as_ref().unwrap();
+        assert_eq!(inv.field_count, 0);
+        idx.add_flat("gamma delta".into());
+        assert_eq!(idx.inverted.as_ref().unwrap().field_count, 0);
+        idx.add_custom_tokens_for_doc(0, 0, 0, &["only_custom".into()]);
+        assert_eq!(idx.inverted.as_ref().unwrap().field_count, 1);
+        let mut o = default_opts();
+        o.use_token_search = true;
+        o.threshold = 0.0;
+        assert_eq!(idx.search_tokens(&["alpha".into()], o, 10, false).len(), 0);
+        assert_eq!(idx.search_tokens(&["only_custom".into()], o, 10, false).len(), 1);
     }
 }

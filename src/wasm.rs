@@ -21,6 +21,7 @@ pub struct WasmOptions {
     pub token_match_all: bool,
     pub is_case_sensitive: bool,
     pub ignore_diacritics: bool,
+    pub has_custom_tokenizer: bool,
 }
 
 #[wasm_bindgen]
@@ -42,6 +43,7 @@ impl WasmOptions {
         token_match_all: bool,
         is_case_sensitive: bool,
         ignore_diacritics: bool,
+        has_custom_tokenizer: bool,
     ) -> Self {
         Self {
             threshold,
@@ -58,6 +60,7 @@ impl WasmOptions {
             token_match_all,
             is_case_sensitive,
             ignore_diacritics,
+            has_custom_tokenizer,
         }
     }
 }
@@ -211,6 +214,7 @@ impl WasmIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ),
             options,
         }
@@ -225,6 +229,7 @@ impl WasmIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ),
             options,
         }
@@ -248,6 +253,7 @@ impl WasmIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ),
             options,
         }
@@ -262,6 +268,7 @@ impl WasmIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ),
             options,
         }
@@ -285,6 +292,7 @@ impl WasmIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ),
             options,
         }

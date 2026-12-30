@@ -31,6 +31,7 @@ pub struct NativeOptions {
     pub token_match_all: bool,
     pub is_case_sensitive: bool,
     pub ignore_diacritics: bool,
+    pub has_custom_tokenizer: bool,
 }
 
 impl From<NativeOptions> for Options {
@@ -285,6 +286,7 @@ impl NativeIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ))),
             options,
         }
@@ -300,6 +302,7 @@ impl NativeIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ))),
             options,
         }
@@ -324,6 +327,7 @@ impl NativeIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ))),
             options,
         }
@@ -339,6 +343,7 @@ impl NativeIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ))),
             options,
         }
@@ -363,6 +368,7 @@ impl NativeIndex {
                 options.is_case_sensitive,
                 options.ignore_diacritics,
                 options.use_token_search,
+                o.has_custom_tokenizer,
             ))),
             options,
         }

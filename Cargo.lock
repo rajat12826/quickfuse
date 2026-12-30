@@ -283,13 +283,14 @@ dependencies = [
 
 [[package]]
 name = "quickfuse"
-version = "0.2.0"
+version = "0.2.1-rc.0"
 dependencies = [
  "js-sys",
  "napi",
  "napi-build",
  "napi-derive",
  "rayon",
+ "unicode-general-category",
  "wasm-bindgen",
 ]
 
@@ -356,6 +357,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "unicode-general-category"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
 
 [[package]]
 name = "unicode-ident"

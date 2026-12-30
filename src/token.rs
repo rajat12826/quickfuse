@@ -1,6 +1,7 @@
 //! Inverted index and Fuse.js-compatible BM25-IDF scoring for `useTokenSearch`.
 use crate::matcher::fold_char;
 use std::collections::{HashMap, HashSet};
+use unicode_general_category::{get_general_category, GeneralCategory};
 
 #[derive(Clone, Copy)]
 pub struct Posting {
@@ -18,12 +19,33 @@ pub struct InvertedIndex {
     pub field_count: u32,
 }
 
+#[inline]
+fn is_token_char(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || c == '_';
+    }
+    matches!(
+        get_general_category(c),
+        GeneralCategory::UppercaseLetter
+            | GeneralCategory::LowercaseLetter
+            | GeneralCategory::TitlecaseLetter
+            | GeneralCategory::ModifierLetter
+            | GeneralCategory::OtherLetter
+            | GeneralCategory::NonspacingMark
+            | GeneralCategory::SpacingMark
+            | GeneralCategory::EnclosingMark
+            | GeneralCategory::DecimalNumber
+            | GeneralCategory::LetterNumber
+            | GeneralCategory::OtherNumber
+    )
+}
+
 /// Default Unicode word tokenizer matching Fuse.js `/[\p{L}\p{M}\p{N}_]+/gu`.
 pub fn tokenize_default(text: &str, case_sensitive: bool, ignore_diacritics: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     for c in text.chars() {
-        if c.is_alphanumeric() || c == '_' {
+        if is_token_char(c) {
             cur.push(fold_char(c, case_sensitive, ignore_diacritics));
         } else if !cur.is_empty() {
             out.push(std::mem::take(&mut cur));
@@ -223,5 +245,17 @@ impl InvertedIndex {
             results.sort_unstable_by_key(|r| r.0);
         }
         results
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokenize_keeps_combining_marks_and_hindi_virama() {
+        assert_eq!(tokenize_default("नमस्ते भारत", false, false), vec!["नमस्ते", "भारत"]);
+        assert_eq!(tokenize_default("प्रोग्रामिंग विश्वविद्यालय", false, false), vec!["प्रोग्रामिंग", "विश्वविद्यालय"]);
+        assert_eq!(tokenize_default("hello_world 123!", false, false), vec!["hello_world", "123"]);
     }
 }

@@ -1,6 +1,6 @@
 # quickfuse
 
-**Blazing-fast, Fuse.js v7-compatible typo-tolerant fuzzy search for Node.js & browsers — powered by Rust (N-API v3 + WebAssembly).**
+**Fast, mostly drop-in Fuse.js v7-compatible typo-tolerant fuzzy search for Node.js & browsers — powered by Rust (N-API v3 + WebAssembly).**
 
 [![npm version](https://img.shields.io/npm/v/quickfuse.svg)](https://www.npmjs.com/package/quickfuse)
 [![npm downloads](https://img.shields.io/npm/dw/quickfuse.svg)](https://www.npmjs.com/package/quickfuse)
@@ -8,7 +8,7 @@
 [![node](https://img.shields.io/node/v/quickfuse.svg)](https://www.npmjs.com/package/quickfuse)
 [![license](https://img.shields.io/npm/l/quickfuse.svg)](LICENSE)
 
-> **5×–185× faster search**, **faster structured-object indexing**, and **20× lower V8 heap usage** than `fuse.js` v7 — with zero runtime dependencies and pre-built native binaries (no Rust toolchain required).
+> **5×–185× faster search** on Linux x64 desktop Node.js, **faster structured-object indexing**, and **~20× lower V8 heap usage** than `fuse.js` v7 — with zero runtime dependencies and pre-built native binaries (no Rust toolchain required).
 
 ---
 
@@ -78,12 +78,14 @@ fuse.searchBatch(['gatsby', 'martin', 'classic'], { limit: 5 })
 
 ### Full Rust Speed via WebAssembly (`quickfuse/wasm`)
 
-Runs the exact same Rust engine (OSA Damerau-Levenshtein, extended search, BM25-IDF token search, logical queries, `>64`-char queries, and exact highlight ranges) in browsers, Web Workers, and edge runtimes:
+Runs the exact same Rust engine (OSA Damerau-Levenshtein, extended search, BM25-IDF token search, logical queries, `>64`-char queries, and exact highlight ranges) in browsers, Web Workers, and edge runtimes.
+
+`wasm-bindgen --target web` uses `WebAssembly.instantiateStreaming`, so browsers stream-compile and reuse compiled modules automatically when your server sends `Cache-Control: public, max-age=31536000, immutable` on content-hashed `.wasm` assets (bundlers like Vite hash the filename automatically).
 
 ```js
 import Fuse, { init } from 'quickfuse/wasm'
 
-await init() // loads quickfuse_bg.wasm once (idempotent)
+const wasm = await init() // idempotent; returns { memory } for linear memory inspection
 
 const fuse = new Fuse(books, {
   keys: [{ name: 'title', weight: 2 }, 'author.name', 'tags'],
@@ -92,12 +94,14 @@ const fuse = new Fuse(books, {
 })
 
 fuse.search('gatsbi', { limit: 5 })
-fuse.dispose() // optional: release WASM linear memory when done
+fuse.dispose() // eager cleanup (wasm-bindgen also registers FinalizationRegistry)
 ```
 
-### Synchronous Pure-JS Fallback
+> **WASM memory note:** `FinalizationRegistry` cleans up unreachable indices automatically on modern runtimes, but calling `fuse.dispose()` in React `useEffect` cleanups or index swaps avoids temporary spikes. WASM linear memory lives outside the V8 heap (`wasm.memory.buffer.byteLength`, **not** `process.memoryUsage().arrayBuffers`) and never shrinks below its high-water mark. In browsers, WASM runs single-threaded — move large indexes or heavy fuzzy queries into a Web Worker if you need to protect 16 ms frames.
 
-Importing `quickfuse` without `/wasm` in a browser automatically resolves to [js/browser.js](js/browser.js) — a zero-dependency pure-JS fallback covering core fuzzy/token/index APIs synchronously without `await init()`.
+### Synchronous Pure-JS Fallback (`js/browser.js`)
+
+Importing bare `quickfuse` in a browser currently resolves to [js/browser.js](js/browser.js) (`exports["."].browser`) — a reduced zero-dependency pure-JS fallback covering core fuzzy/token/index APIs synchronously without `await init()`. It throws clear errors pointing to `quickfuse/wasm` when asked to run `useExtendedSearch`, logical queries (`$and`/`$or`/`$path`), or pre-built `QuickFuseIndex` instances. *(Planned for `v0.3.0`: switch `exports["."].browser` to WASM as a breaking change.)*
 
 ---
 
@@ -175,7 +179,7 @@ const fuse = new Fuse(books, { keys: ['title', 'author.name'] }, loaded)
 
 ## Benchmarks
 
-Apples-to-apples against `fuse.js` v7 (`threshold: 0.4`, `limit: 10`) on Linux x64, Node 22.21, release build. Reproduce with `npm run bench`.
+Apples-to-apples against `fuse.js` v7 (`threshold: 0.4`, `limit: 10`) on **Linux x64 desktop Node.js 22.21** (release build). Reproduce with `npm run bench`. For separate WASM `init()` / build / search / peak linear-memory numbers on Node, run `npm run bench:wasm` (after building `wasm/`). Physical mid-range mobile phone benchmarks are not yet published.
 
 ### Flat strings (fuzzy typo `"servr"`)
 
@@ -218,10 +222,13 @@ Apples-to-apples against `fuse.js` v7 (`threshold: 0.4`, `limit: 10`) on Linux x
 
 ## Compatibility Notes
 
-- Raw floating-point `score` values differ slightly from Fuse.js's Bitap algorithm (because swaps count as 1 edit and coverage weighting improves ranking).
-- `Fuse.config` is frozen (read-only) to avoid accidental cross-instance mutation.
-- Private Fuse.js underscore properties (`_myIndex`, `_docs`, `_keyStore`) are not exposed.
-- Safe under concurrent `searchAsync` + `add` / `remove` / `removeAt` (snapshots via `Mutex<Arc<IndexData>>`).
+- **Intentional difference — cross-key multi-word AND:** `"great fitzgerald"` matches `{ title: 'The Great Gatsby', author: { name: 'F. Scott Fitzgerald' } }` across both keys (`['author.name', 'title']`). At `threshold: 0.2`, `quickfuse` returns 1 hit while `fuse.js@7.5.0` returns 0 hits (and at `0.4` `fuse.js` only matches `author.name` fuzzily).
+- **Unicode & diacritics:** All text is normalized to NFC before matching (fixes macOS NFD filenames/paste, with highlights remapped back to original UTF-16 slices). `ignoreDiacritics: true` uses the diacritic-folding table adapted from `fuse.js` v7.5.0 (Apache-2.0 License), covering Vietnamese (`Nguyễn`), Greek (`Αθήνα`), `Ł`, `ß`, and combining marks.
+- **Public servers & query length:** Queries `<= 64` chars use the fast `u64` bit-parallel matcher; queries `> 64` chars fall back to exact OSA dynamic programming. Cap maximum query length on public-facing endpoints to prevent CPU spikes.
+- **Scores:** Raw floating-point `score` values differ slightly from Fuse.js's Bitap algorithm (because swaps count as 1 edit and coverage weighting improves ranking). Differential tests verify exact top-1 on exact queries and ≥4/5 top-5 membership overlap on typos against `fuse.js@7.5.0`.
+- **Frozen config & internals:** `Fuse.config` is frozen (read-only) to avoid cross-instance mutation, and private underscore properties (`_myIndex`, `_docs`, `_keyStore`) are not exposed.
+- **Thread & mutation safety:** Concurrent `searchAsync` + `add` / `remove` / `removeAt` are safe via `Mutex<Arc<IndexData>>` snapshots. Dead arena bytes are automatically compacted when unreferenced fields exceed live fields.
+- **Browser bare import:** `exports["."].browser` currently points to `js/browser.js` (throws clear errors for `useExtendedSearch`, logical queries, and pre-built `QuickFuseIndex`); import `quickfuse/wasm` for full Rust parity.
 
 ---
 
@@ -255,3 +262,5 @@ Found a bug or ranking edge case? Open an issue at https://github.com/rajat12826
 ## License
 
 [MIT](LICENSE)
+
+Diacritic folding table (`NON_DECOMPOSABLE_MAP` and combining-mark regex) adapted from [`fuse.js` v7.5.0](https://github.com/krisk/Fuse) under the Apache-2.0 License.

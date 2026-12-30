@@ -1,6 +1,6 @@
 [package]
 name = "quickfuse"
-version = "0.2.0"
+version = "0.2.1-rc.0"
 edition = "2021"
 license = "MIT"
 
@@ -17,6 +17,7 @@ wasm = ["dep:wasm-bindgen", "dep:js-sys"]
 napi = { version = "3", default-features = false, features = ["napi6"], optional = true }
 napi-derive = { version = "3", optional = true }
 rayon = { version = "1", optional = true }
+unicode-general-category = "1"
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
 

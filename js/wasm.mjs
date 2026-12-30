@@ -1,27 +1,176 @@
 import initWasm, { WasmIndex, WasmOptions, matchSingle } from '../wasm/quickfuse.js'
 
 const ALL = 0xffffffff
+const NON_ASCII_RE = /[^\x00-\x7f]/
+const GRAPHEME_SEG =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null
+
+// Diacritic folding table and regex adapted from fuse.js v7.5.0 (Apache-2.0 License,
+// Copyright Kiro Risk — https://github.com/krisk/Fuse).
+const NON_DECOMPOSABLE_MAP = {
+  'ł': 'l',
+  'Ł': 'L',
+  'đ': 'd',
+  'Đ': 'D',
+  'ø': 'o',
+  'Ø': 'O',
+  'ħ': 'h',
+  'Ħ': 'H',
+  'ŧ': 't',
+  'Ŧ': 'T',
+  'ı': 'i',
+  'ß': 'ss',
+}
+const NON_DECOMPOSABLE_RE = new RegExp('[' + Object.keys(NON_DECOMPOSABLE_MAP).join('') + ']', 'g')
+const stripDiacritics =
+  typeof String.prototype.normalize === 'function'
+    ? (str) =>
+        str
+          .normalize('NFD')
+          .replace(
+            /[\u0300-\u036F\u0483-\u0489\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED\u0711\u0730-\u074A\u07A6-\u07B0\u07EB-\u07F3\u07FD\u0816-\u0819\u081B-\u0823\u0825-\u0827\u0829-\u082D\u0859-\u085B\u08D3-\u08E1\u08E3-\u0903\u093A-\u093C\u093E-\u094F\u0951-\u0957\u0962\u0963\u0981-\u0983\u09BC\u09BE-\u09C4\u09C7\u09C8\u09CB-\u09CD\u09D7\u09E2\u09E3\u09FE\u0A01-\u0A03\u0A3C\u0A3E-\u0A42\u0A47\u0A48\u0A4B-\u0A4D\u0A51\u0A70\u0A71\u0A75\u0A81-\u0A83\u0ABC\u0ABE-\u0AC5\u0AC7-\u0AC9\u0ACB-\u0ACD\u0AE2\u0AE3\u0AFA-\u0AFF\u0B01-\u0B03\u0B3C\u0B3E-\u0B44\u0B47\u0B48\u0B4B-\u0B4D\u0B56\u0B57\u0B62\u0B63\u0B82\u0BBE-\u0BC2\u0BC6-\u0BC8\u0BCA-\u0BCD\u0BD7\u0C00-\u0C04\u0C3E-\u0C44\u0C46-\u0C48\u0C4A-\u0C4D\u0C55\u0C56\u0C62\u0C63\u0C81-\u0C83\u0CBC\u0CBE-\u0CC4\u0CC6-\u0CC8\u0CCA-\u0CCD\u0CD5\u0CD6\u0CE2\u0CE3\u0D00-\u0D03\u0D3B\u0D3C\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4D\u0D57\u0D62\u0D63\u0D82\u0D83\u0DCA\u0DCF-\u0DD4\u0DD6\u0DD8-\u0DDF\u0DF2\u0DF3\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\u0EB1\u0EB4-\u0EB9\u0EBB\u0EBC\u0EC8-\u0ECD\u0F18\u0F19\u0F35\u0F37\u0F39\u0F3E\u0F3F\u0F71-\u0F84\u0F86\u0F87\u0F8D-\u0F97\u0F99-\u0FBC\u0FC6\u102B-\u103E\u1056-\u1059\u105E-\u1060\u1062-\u1064\u1067-\u106D\u1071-\u1074\u1082-\u108D\u108F\u109A-\u109D\u135D-\u135F\u1712-\u1714\u1732-\u1734\u1752\u1753\u1772\u1773\u17B4-\u17D3\u17DD\u180B-\u180D\u1885\u1886\u18A9\u1920-\u192B\u1930-\u193B\u1A17-\u1A1B\u1A55-\u1A5E\u1A60-\u1A7C\u1A7F\u1AB0-\u1ABE\u1B00-\u1B04\u1B34-\u1B44\u1B6B-\u1B73\u1B80-\u1B82\u1BA1-\u1BAD\u1BE6-\u1BF3\u1C24-\u1C37\u1CD0-\u1CD2\u1CD4-\u1CE8\u1CED\u1CF2-\u1CF4\u1CF7-\u1CF9\u1DC0-\u1DF9\u1DFB-\u1DFF\u20D0-\u20F0\u2CEF-\u2CF1\u2D7F\u2DE0-\u2DFF\u302A-\u302F\u3099\u309A\uA66F-\uA672\uA674-\uA67D\uA69E\uA69F\uA6F0\uA6F1\uA802\uA806\uA80B\uA823-\uA827\uA880\uA881\uA8B4-\uA8C5\uA8E0-\uA8F1\uA8FF\uA926-\uA92D\uA947-\uA953\uA980-\uA983\uA9B3-\uA9C0\uA9E5\uAA29-\uAA36\uAA43\uAA4C\uAA4D\uAA7B-\uAA7D\uAAB0\uAAB2-\uAAB4\uAAB7\uAAB8\uAABE\uAABF\uAAC1\uAAEB-\uAAEF\uAAF5\uAAF6\uABE3-\uABEA\uABEC\uABED\uFB1E\uFE00-\uFE0F\uFE20-\uFE2F]/g,
+            '',
+          )
+          .replace(NON_DECOMPOSABLE_RE, (ch) => NON_DECOMPOSABLE_MAP[ch])
+    : (str) => str
+
+function prepare(s, ignoreDiacritics) {
+  if (!NON_ASCII_RE.test(s)) return s
+  return ignoreDiacritics ? stripDiacritics(s) : s.normalize('NFC')
+}
+
+function normLimit(limit) {
+  if (typeof limit !== 'number' || !(limit > -1)) return ALL
+  return Math.min(Math.ceil(limit), ALL) || 0
+}
+
+function mapRangesToOriginal(orig, flatPairs, isAscii, ignoreDiacritics) {
+  const pairCount = flatPairs.length >> 1
+  if (!pairCount) return []
+  if (!NON_ASCII_RE.test(orig)) {
+    const out = new Array(pairCount)
+    for (let i = 0; i < pairCount; i++) {
+      out[i] = [flatPairs[i * 2], flatPairs[i * 2 + 1]]
+    }
+    return out
+  }
+  const prepared = prepare(orig, ignoreDiacritics)
+  if (prepared === orig) {
+    if (isAscii) {
+      const out = new Array(pairCount)
+      for (let i = 0; i < pairCount; i++) {
+        out[i] = [flatPairs[i * 2], flatPairs[i * 2 + 1]]
+      }
+      return out
+    }
+    const utf16Starts = []
+    const utf16Ends = []
+    let pos = 0
+    for (const ch of orig) {
+      utf16Starts.push(pos)
+      pos += ch.length
+      utf16Ends.push(pos - 1)
+    }
+    const out = new Array(pairCount)
+    for (let i = 0; i < pairCount; i++) {
+      const a = flatPairs[i * 2]
+      const b = flatPairs[i * 2 + 1]
+      out[i] = [utf16Starts[a] ?? 0, utf16Ends[Math.min(b, utf16Ends.length - 1)] ?? 0]
+    }
+    return out
+  }
+  const starts = []
+  const ends = []
+  if (GRAPHEME_SEG) {
+    for (const { segment, index } of GRAPHEME_SEG.segment(orig)) {
+      const mapped = prepare(segment, ignoreDiacritics)
+      for (const _ of mapped) {
+        starts.push(index)
+        ends.push(index + segment.length - 1)
+      }
+    }
+  } else {
+    let pos = 0
+    for (const ch of orig) {
+      const mapped = prepare(ch, ignoreDiacritics)
+      for (const _ of mapped) {
+        starts.push(pos)
+        ends.push(pos + ch.length - 1)
+      }
+      pos += ch.length
+    }
+  }
+  if (!starts.length) return []
+  const out = []
+  for (let i = 0; i < pairCount; i++) {
+    const aIdx = Math.min(flatPairs[i * 2], starts.length - 1)
+    const bIdx = Math.min(flatPairs[i * 2 + 1], ends.length - 1)
+    const a = starts[aIdx]
+    const b = ends[bIdx]
+    const last = out[out.length - 1]
+    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b)
+    else out.push([a, b])
+  }
+  return out
+}
+
+function validateIndex(index, docsLen, keysLen) {
+  const numKeys = index && index.numKeys
+  if (!Number.isInteger(numKeys) || numKeys < 1) {
+    throw new TypeError('Invalid QuickFuseIndex: numKeys must be a positive integer')
+  }
+  if (!(index.counts instanceof Uint32Array) || index.counts.length % numKeys !== 0) {
+    throw new TypeError('Invalid QuickFuseIndex: counts length must be a multiple of numKeys')
+  }
+  let sum = 0
+  for (let i = 0; i < index.counts.length; i++) sum += index.counts[i]
+  if (!Array.isArray(index.values) || sum !== index.values.length) {
+    throw new TypeError(
+      `Invalid QuickFuseIndex: sum(counts) (${sum}) does not match values.length (${index.values ? index.values.length : 'missing'})`,
+    )
+  }
+  if (docsLen !== undefined) {
+    const expectedDocs = index.counts.length / numKeys
+    if (expectedDocs !== docsLen) {
+      throw new RangeError(
+        `QuickFuseIndex document count (${expectedDocs}) does not match docs length (${docsLen})`,
+      )
+    }
+  }
+  if (keysLen !== undefined && keysLen > 0 && numKeys !== keysLen) {
+    throw new RangeError(
+      `QuickFuseIndex key count (${numKeys}) does not match options.keys length (${keysLen})`,
+    )
+  }
+}
+
 let initialized = false
 let initPromise = null
+let initOutput = null
 
 /**
  * Initialize the WebAssembly Rust engine. Safe to call multiple times (idempotent).
  * Accepts an optional URL, Request, Response, BufferSource, or WebAssembly.Module.
+ * Returns the wasm-bindgen init output (exposing `memory` for linear memory inspection).
  */
 export async function init(moduleOrPath) {
-  if (initialized) return
+  if (initialized) return initOutput
   if (!initPromise) {
     const arg = moduleOrPath !== undefined ? { module_or_path: moduleOrPath } : undefined
-    initPromise = initWasm(arg).then(() => {
+    initPromise = initWasm(arg).then((out) => {
+      initOutput = out
       initialized = true
+      return out
     })
   }
-  await initPromise
+  return initPromise
 }
 
 function assertInit() {
   if (!initialized) {
-    throw new Error("quickfuse/wasm is not initialized yet. Call `await init()` before using Fuse.")
+    throw new Error('quickfuse/wasm is not initialized yet. Call `await init()` before using Fuse.')
   }
 }
 
@@ -111,7 +260,7 @@ function toStringArray(val) {
   return []
 }
 
-function makeWasmOptions(opts) {
+function makeWasmOptions(opts, hasCustomTokenizer = false) {
   return new WasmOptions(
     opts.threshold ?? 0.6,
     opts.distance ?? 100,
@@ -127,14 +276,14 @@ function makeWasmOptions(opts) {
     opts.tokenMatch === 'all',
     !!opts.isCaseSensitive,
     !!opts.ignoreDiacritics,
+    !!hasCustomTokenizer,
   )
 }
 
 function makeTokenizer(tokenize, caseSensitive, ignoreDiacritics) {
   if (!tokenize) return null
   const prep = (s) => {
-    let out = s
-    if (ignoreDiacritics) out = out.normalize('NFD').replace(/\p{M}/gu, '')
+    let out = prepare(s, ignoreDiacritics)
     if (!caseSensitive) out = out.toLowerCase()
     return out
   }
@@ -150,31 +299,6 @@ function makeTokenizer(tokenize, caseSensitive, ignoreDiacritics) {
     return (s) => prep(s).match(re) || []
   }
   return null
-}
-
-function charPairsToUtf16(str, flatPairs, isAscii) {
-  const pairCount = flatPairs.length >> 1
-  const out = new Array(pairCount)
-  if (isAscii) {
-    for (let i = 0; i < pairCount; i++) {
-      out[i] = [flatPairs[i * 2], flatPairs[i * 2 + 1]]
-    }
-    return out
-  }
-  const utf16Starts = []
-  const utf16Ends = []
-  let pos = 0
-  for (const ch of str) {
-    utf16Starts.push(pos)
-    pos += ch.length
-    utf16Ends.push(pos - 1)
-  }
-  for (let i = 0; i < pairCount; i++) {
-    const a = flatPairs[i * 2]
-    const b = flatPairs[i * 2 + 1]
-    out[i] = [utf16Starts[a] ?? 0, utf16Ends[Math.min(b, utf16Ends.length - 1)] ?? 0]
-  }
-  return out
 }
 
 function extractCsr(docs, keys, getFn) {
@@ -286,11 +410,12 @@ export class Fuse {
   #sortFn
   #shouldSort
   #opts
+  #ignoreDiacritics
   #isFlatString
   #keyIndexByName
   #tokenizer
 
-  static version = '0.2.0'
+  static version = '0.2.1-rc.0'
   static config = DEFAULT_CONFIG
   static parseQuery = parseQueryAst
   static use = () => {}
@@ -305,11 +430,12 @@ export class Fuse {
     if (typeof pattern !== 'string' || typeof text !== 'string') {
       return { isMatch: false, score: 1, indices: [] }
     }
-    const res = matchSingle(pattern, text, makeWasmOptions(options))
+    const id = !!options.ignoreDiacritics
+    const res = matchSingle(prepare(pattern, id), prepare(text, id), makeWasmOptions(options, false))
     return {
       isMatch: res.isMatch,
       score: res.score,
-      indices: charPairsToUtf16(text, res.indices, res.isAscii),
+      indices: mapRangesToOriginal(text, res.indices, res.isAscii, id),
     }
   }
 
@@ -322,29 +448,34 @@ export class Fuse {
   static parseIndex(data, { getFn = defaultGetFn } = {}) {
     if (data && Array.isArray(data.records)) {
       const parsed = parseFuseRecords(data)
-      return new QuickFuseIndex({
+      const idx = new QuickFuseIndex({
         keys: normalizeKeys(parsed.keys, getFn),
         counts: parsed.counts,
         values: parsed.values,
         numKeys: parsed.numKeys,
       })
+      validateIndex(idx)
+      return idx
     }
     if (!data || !Array.isArray(data.counts) || !Array.isArray(data.values)) {
       throw new TypeError('Invalid serialized QuickFuse index')
     }
     const keys = normalizeKeys(data.keys || [], getFn)
-    return new QuickFuseIndex({
+    const idx = new QuickFuseIndex({
       keys,
       counts: Uint32Array.from(data.counts),
       values: data.values.map(String),
       numKeys: data.numKeys || Math.max(1, keys.length),
     })
+    validateIndex(idx)
+    return idx
   }
 
   constructor(docs, options = {}, index = undefined) {
     assertInit()
     this.options = { ...DEFAULT_CONFIG, ...options }
     this.#opts = options
+    this.#ignoreDiacritics = !!options.ignoreDiacritics
     this.#getFn = options.getFn || defaultGetFn
     this.#sortFn = options.sortFn || null
     this.#shouldSort = options.shouldSort !== false
@@ -353,7 +484,7 @@ export class Fuse {
     this.#keys = normalizeKeys(options.keys, this.#getFn)
     this.#keyIndexByName = new Map(this.#keys.map((k, i) => [k.name, i]))
     this.#tokenizer = this.options.useTokenSearch
-      ? makeTokenizer(options.tokenize, this.options.isCaseSensitive, this.options.ignoreDiacritics)
+      ? makeTokenizer(options.tokenize, this.options.isCaseSensitive, this.#ignoreDiacritics)
       : null
     this.#docs = Array.isArray(docs) ? docs.slice() : []
     this.#isFlatString = !this.#keys.length && this.#docs.every((d) => typeof d === 'string')
@@ -366,22 +497,33 @@ export class Fuse {
       this.#wasm.free()
       this.#wasm = null
     }
-    const wo = makeWasmOptions(this.#opts)
+    const id = this.#ignoreDiacritics
+    const wo = makeWasmOptions(this.#opts, !!this.#tokenizer)
     if (index instanceof QuickFuseIndex) {
+      validateIndex(index, this.#docs.length, this.#keys.length)
       const weights = new Float64Array(this.#keys.length ? this.#keys.map((k) => k.weight) : [1])
-      this.#wasm = WasmIndex.fromCsr(index.numKeys, weights, index.counts, index.values, wo)
+      this.#wasm = WasmIndex.fromCsr(
+        index.numKeys,
+        weights,
+        index.counts,
+        index.values.map((s) => prepare(s, id)),
+        wo,
+      )
       this.#isFlatString = false
       if (this.#tokenizer) this.#uploadCustomTokens(index.values)
     } else if (this.#isFlatString) {
       if (!this.#docs.length) {
         this.#wasm = new WasmIndex(1, new Float64Array([1]), wo)
       } else {
-        const idx = WasmIndex.fromJoined(this.#docs.join('\0'), wo)
+        const idx = WasmIndex.fromJoined(prepare(this.#docs.join('\0'), id), wo)
         if (idx.len === this.#docs.length) {
           this.#wasm = idx
         } else {
           idx.free()
-          this.#wasm = WasmIndex.fromFlat(this.#docs, makeWasmOptions(this.#opts))
+          this.#wasm = WasmIndex.fromFlat(
+            this.#docs.map((s) => prepare(s, id)),
+            makeWasmOptions(this.#opts, !!this.#tokenizer),
+          )
         }
       }
       if (this.#tokenizer) this.#uploadCustomTokens(this.#docs)
@@ -389,8 +531,20 @@ export class Fuse {
       const { counts, values, numKeys, hasNull } = extractCsr(this.#docs, this.#keys, this.#getFn)
       const weights = new Float64Array(this.#keys.length ? this.#keys.map((k) => k.weight) : [1])
       this.#wasm = hasNull
-        ? WasmIndex.fromCsr(numKeys, weights, counts, values, wo)
-        : WasmIndex.fromCsrJoined(numKeys, weights, counts, values.join('\0'), wo)
+        ? WasmIndex.fromCsr(
+            numKeys,
+            weights,
+            counts,
+            values.map((s) => prepare(s, id)),
+            wo,
+          )
+        : WasmIndex.fromCsrJoined(
+            numKeys,
+            weights,
+            counts,
+            prepare(values.join('\0'), id),
+            wo,
+          )
       if (this.#tokenizer) this.#uploadCustomTokens(values)
     }
   }
@@ -427,33 +581,34 @@ export class Fuse {
   }
 
   #compileLogical(query) {
+    const id = this.#ignoreDiacritics
     const nodes = []
     const visit = (expr) => {
       if (typeof expr === 'string') {
-        const id = nodes.length
-        nodes.push({ kind: 3, key: 0, query: expr, children: [] })
-        return id
+        const nodeId = nodes.length
+        nodes.push({ kind: 3, key: 0, query: prepare(expr, id), children: [] })
+        return nodeId
       }
       if (expr == null || typeof expr !== 'object') return -1
       if (Array.isArray(expr.$and)) {
         const children = expr.$and.map(visit).filter((i) => i >= 0)
-        const id = nodes.length
+        const nodeId = nodes.length
         nodes.push({ kind: 1, key: 0, query: '', children })
-        return id
+        return nodeId
       }
       if (Array.isArray(expr.$or)) {
         const children = expr.$or.map(visit).filter((i) => i >= 0)
-        const id = nodes.length
+        const nodeId = nodes.length
         nodes.push({ kind: 2, key: 0, query: '', children })
-        return id
+        return nodeId
       }
       if (expr.$path !== undefined && expr.$val !== undefined) {
         const name = Array.isArray(expr.$path) ? expr.$path.join('.') : String(expr.$path)
         const keyIdx = this.#keyIndexByName.get(name)
         if (keyIdx === undefined) return -1
-        const id = nodes.length
-        nodes.push({ kind: 0, key: keyIdx, query: String(expr.$val), children: [] })
-        return id
+        const nodeId = nodes.length
+        nodes.push({ kind: 0, key: keyIdx, query: prepare(String(expr.$val), id), children: [] })
+        return nodeId
       }
       const entries = Object.entries(expr)
       if (!entries.length) return -1
@@ -461,21 +616,22 @@ export class Fuse {
       for (const [name, val] of entries) {
         const keyIdx = this.#keyIndexByName.get(name)
         if (keyIdx === undefined) continue
-        const id = nodes.length
-        nodes.push({ kind: 0, key: keyIdx, query: String(val), children: [] })
-        leaves.push(id)
+        const nodeId = nodes.length
+        nodes.push({ kind: 0, key: keyIdx, query: prepare(String(val), id), children: [] })
+        leaves.push(nodeId)
       }
       if (!leaves.length) return -1
       if (leaves.length === 1) return leaves[0]
-      const id = nodes.length
+      const nodeId = nodes.length
       nodes.push({ kind: 1, key: 0, query: '', children: leaves })
-      return id
+      return nodeId
     }
     const root = visit(query)
     return { nodes, root }
   }
 
   #format(hits, docs = this.#docs, limit = ALL) {
+    const id = this.#ignoreDiacritics
     const results = new Array(hits.length)
     for (let i = 0; i < hits.length; i++) {
       const h = hits[i]
@@ -486,7 +642,7 @@ export class Fuse {
         const values = this.#extractDoc(item)
         out.matches = h.spans.map((s) => {
           const value = values[s.key]?.[s.value] ?? ''
-          const match = { value, indices: charPairsToUtf16(value, s.indices, s.isAscii) }
+          const match = { value, indices: mapRangesToOriginal(value, s.indices, s.isAscii, id) }
           if (this.#keys.length) match.key = this.#keys[s.key].name
           if (values[s.key] && values[s.key].length > 1) match.refIndex = s.value
           return match
@@ -507,26 +663,33 @@ export class Fuse {
   }
 
   search(query, { limit = ALL } = {}) {
-    if (limit === 0 || !this.#wasm) return []
-    const nativeLimit = this.#sortFn ? ALL : limit
+    const lim = normLimit(limit)
+    if (lim === 0 || !this.#wasm) return []
+    const nativeLimit = this.#sortFn && this.#shouldSort ? ALL : lim
     if (query != null && typeof query === 'object') {
       const { nodes, root } = this.#compileLogical(query)
       if (root < 0) return []
-      return this.#format(this.#wasm.searchLogical(nodes, root, nativeLimit, this.#matches), this.#docs, limit)
+      return this.#format(this.#wasm.searchLogical(nodes, root, nativeLimit, this.#matches), this.#docs, lim)
     }
     if (typeof query !== 'string' || !query.length) return []
     if (this.#tokenizer) {
-      return this.#format(this.#wasm.searchTokens(this.#tokenizer(query), nativeLimit, this.#matches), this.#docs, limit)
+      return this.#format(this.#wasm.searchTokens(this.#tokenizer(query), nativeLimit, this.#matches), this.#docs, lim)
     }
-    return this.#format(this.#wasm.search(query, nativeLimit, this.#matches), this.#docs, limit)
+    return this.#format(this.#wasm.search(prepare(query, this.#ignoreDiacritics), nativeLimit, this.#matches), this.#docs, lim)
   }
 
   async searchAsync(query, opts) { return this.search(query, opts) }
 
   searchBatch(queries, { limit = ALL } = {}) {
-    if (limit === 0 || !Array.isArray(queries) || !queries.length || !this.#wasm) return []
-    const nativeLimit = this.#sortFn ? ALL : limit
-    return this.#wasm.searchBatch(queries, nativeLimit, this.#matches).map((hits) => this.#format(hits, this.#docs, limit))
+    const lim = normLimit(limit)
+    if (lim === 0 || !Array.isArray(queries) || !queries.length || !this.#wasm) return []
+    if (this.#tokenizer) {
+      return queries.map((q) => this.search(q, { limit: lim }))
+    }
+    const id = this.#ignoreDiacritics
+    const prepQueries = queries.map((q) => (typeof q === 'string' ? prepare(q, id) : ''))
+    const nativeLimit = this.#sortFn && this.#shouldSort ? ALL : lim
+    return this.#wasm.searchBatch(prepQueries, nativeLimit, this.#matches).map((hits) => this.#format(hits, this.#docs, lim))
   }
 
   async searchBatchAsync(queries, opts) { return this.searchBatch(queries, opts) }
@@ -539,14 +702,15 @@ export class Fuse {
 
   add(doc) {
     if (doc == null || !this.#wasm) return
+    const id = this.#ignoreDiacritics
     const docIdx = this.#docs.length
     if (this.#isFlatString && typeof doc === 'string') {
-      this.#wasm.addFlat(doc)
+      this.#wasm.addFlat(prepare(doc, id))
       if (this.#tokenizer) this.#wasm.addCustomTokens(docIdx, 0, 0, this.#tokenizer(doc))
     } else {
       this.#isFlatString = false
       const extracted = this.#extractDoc(doc)
-      this.#wasm.add(extracted)
+      this.#wasm.add(extracted.map((arr) => arr.map((s) => prepare(s, id))))
       if (this.#tokenizer) {
         for (let k = 0; k < extracted.length; k++) {
           for (let v = 0; v < extracted[k].length; v++) {

@@ -38,6 +38,9 @@ jobs:
         run: npm run build -- --target ${{ matrix.target }}
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+      - name: Run Clippy lints
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo clippy --all-targets -- -D warnings
       - name: Run Rust and Node tests
         if: ${{ !matrix.cross }}
         run: |
@@ -76,6 +79,23 @@ jobs:
           ls -lh wasm/
       - name: Run WASM parity tests
         run: node --test __test__/wasm.test.js
+      - name: Vite bundler smoke test for quickfuse/wasm
+        run: |
+          SMOKE=$(mktemp -d)
+          cp package.json LICENSE README.md "$SMOKE/"
+          cp -r js wasm "$SMOKE/"
+          mkdir -p "$SMOKE/app"
+          cat > "$SMOKE/app/main.js" <<'EOF'
+          import Fuse, { init } from 'quickfuse/wasm'
+          export async function run() {
+            await init()
+            return new Fuse(['react', 'vue']).search('raect')
+          }
+          EOF
+          cat > "$SMOKE/app/index.html" <<'EOF'
+          <!doctype html><script type="module" src="/main.js"></script>
+          EOF
+          (cd "$SMOKE/app" && npm init -y >/dev/null && npm install --no-audit --no-fund vite "$SMOKE" && npx vite build)
       - uses: actions/upload-artifact@v4
         with:
           name: wasm
@@ -135,7 +155,12 @@ jobs:
           '
       - name: Publish platform packages and quickfuse via OIDC Trusted Publishing
         run: |
+          DIST_TAG=latest
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            DIST_TAG=next
+          fi
+          echo "Publishing with dist-tag: $DIST_TAG"
           for d in npm/* .; do
             echo "=== Publishing $d ==="
-            (cd "$d" && npm publish --provenance --access public)
+            (cd "$d" && npm publish --provenance --access public --tag "$DIST_TAG")
           done

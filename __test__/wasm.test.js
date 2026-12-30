@@ -13,9 +13,11 @@ test('quickfuse/wasm full feature parity with native Node engine', { skip: !hasW
   const Fz = require('fuse.js')
 
   const bytes = fs.readFileSync(wasmPath)
-  await init(bytes)
-  // Idempotent second call
-  await init(bytes)
+  const initOut = await init(bytes)
+  assert.ok(initOut && initOut.memory instanceof WebAssembly.Memory)
+  // Idempotent second call returns same handle
+  const initOut2 = await init(bytes)
+  assert.equal(initOut2.memory, initOut.memory)
 
   const books = [
     { title: 'The Great Gatsby', author: { name: 'F. Scott Fitzgerald' }, tags: ['classic', 'fiction'] },
@@ -101,4 +103,49 @@ test('quickfuse/wasm full feature parity with native Node engine', { skip: !hasW
   assert.equal(nulF.remove((s) => s === 'gamma')[0], 'gamma')
   assert.equal(nulF.searchBatch(['beta'])[0][0].item, 'beta\0two')
   nulF.dispose()
+
+  // 9. normLimit + sortFn/shouldSort:false
+  const list = ['alpha', 'alphabet', 'alpine', 'alps']
+  const limF = new WasmFuse(list, { threshold: 0.4, shouldSort: false, sortFn: (a, b) => b.refIndex - a.refIndex })
+  assert.equal(limF.search('alp', { limit: NaN }).length, 4)
+  assert.equal(limF.search('alp', { limit: Infinity }).length, 4)
+  assert.equal(limF.search('alp', { limit: -1 }).length, 4)
+  assert.equal(limF.search('alp', { limit: 0.2 }).length, 1)
+  assert.equal(limF.search('alp', { limit: 1 })[0].refIndex, 0)
+  limF.dispose()
+
+  // 10. NFC, full diacritic folding, highlight remapping, Hindi virama tokenization
+  const uniF = new WasmFuse(['Nguyễn', 'Αθήνα', 'Łódź', 'Straße', 'cafe\u0301'], {
+    ignoreDiacritics: true,
+    includeMatches: true,
+    threshold: 0.2,
+  })
+  assert.equal(uniF.search('nguyen')[0].item, 'Nguyễn')
+  assert.equal(uniF.search('αθηνα')[0].item, 'Αθήνα')
+  assert.equal(uniF.search('lodz')[0].item, 'Łódź')
+  const [sz] = uniF.search('strasse')
+  assert.equal(sz.matches[0].value.slice(sz.matches[0].indices[0][0], sz.matches[0].indices[0][1] + 1), 'Straße')
+  const [nfd] = uniF.search('caf\u00e9')
+  assert.equal(nfd.matches[0].value.slice(nfd.matches[0].indices[0][0], nfd.matches[0].indices[0][1] + 1), 'cafe\u0301')
+  uniF.dispose()
+
+  const hiF = new WasmFuse(['नमस्ते भारत', 'प्रोग्रामिंग विश्वविद्यालय'], { useTokenSearch: true, threshold: 0 })
+  assert.equal(hiF.search('नमस्ते').length, 1)
+  assert.equal(hiF.search('विश्वविद्यालय').length, 1)
+  hiF.dispose()
+
+  // 11. Custom tokenizer add() matches bulk score & searchBatch respects tokenize
+  const tok = (s) => s.split(/[_-]+/).filter(Boolean)
+  const tDocs = ['foo_bar-baz', 'qux_bar', 'alpha-beta']
+  const tOpts = { useTokenSearch: true, tokenize: tok, includeScore: true, threshold: 0 }
+  const tBulk = new WasmFuse(tDocs, tOpts)
+  const tInc = new WasmFuse([], tOpts)
+  for (const d of tDocs) tInc.add(d)
+  assert.ok(Math.abs(tBulk.search('bar')[0].score - tInc.search('bar')[0].score) < 1e-12)
+  assert.equal(tBulk.searchBatch(['bar', 'beta'])[1][0].item, 'alpha-beta')
+  tBulk.dispose()
+  tInc.dispose()
+
+  // 12. QuickFuseIndex validation
+  assert.throws(() => new WasmFuse(books.slice(0, 2), { keys: ['title', 'author.name', 'tags'] }, parsed), RangeError)
 })

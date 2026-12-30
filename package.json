@@ -1,7 +1,7 @@
 {
   "name": "quickfuse",
-  "version": "0.2.0",
-  "description": "Blazing-fast, Fuse.js-compatible typo-tolerant fuzzy search for Node.js & browsers — powered by Rust (N-API + WebAssembly)",
+  "version": "0.2.1-rc.0",
+  "description": "Fast, Fuse.js v7-compatible typo-tolerant fuzzy search for Node.js & browsers — powered by Rust (N-API + WebAssembly)",
   "main": "js/index.js",
   "module": "js/index.mjs",
   "types": "js/index.d.ts",
@@ -76,6 +76,7 @@
     "test": "node --test __test__/*.test.js",
     "test:rust": "cargo test --release",
     "bench": "node bench/bench.js",
+    "bench:wasm": "node bench/wasm-bench.mjs",
     "check": "cargo test --release && npm test"
   },
   "publishConfig": {
@@ -86,6 +87,6 @@
   },
   "devDependencies": {
     "@napi-rs/cli": "^3",
-    "fuse.js": "^7"
+    "fuse.js": "7.5.0"
   }
 }
