@@ -402,6 +402,11 @@ impl NativeIndex {
         self.snapshot().num_docs as u32
     }
 
+    #[napi(getter)]
+    pub fn is_empty(&self) -> bool {
+        self.snapshot().num_docs == 0
+    }
+
     #[napi]
     pub fn search(&self, query: String, limit: u32, spans: bool) -> Vec<NativeHit> {
         self.snapshot()

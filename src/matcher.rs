@@ -504,8 +504,8 @@ fn trace_matched_ranges<T: Copy>(
     let n = t.len();
     let cols = m + 1;
     let mut dp = vec![0u32; (n + 1) * cols];
-    for i in 0..=m {
-        dp[i] = i as u32;
+    for (i, cell) in dp.iter_mut().enumerate().take(m + 1) {
+        *cell = i as u32;
     }
     for j in 1..=n {
         dp[j * cols] = j as u32;

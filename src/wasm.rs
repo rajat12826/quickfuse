@@ -316,6 +316,11 @@ impl WasmIndex {
         self.data.num_docs as u32
     }
 
+    #[wasm_bindgen(getter, js_name = isEmpty)]
+    pub fn is_empty(&self) -> bool {
+        self.data.num_docs == 0
+    }
+
     pub fn search(&self, query: &str, limit: u32, spans: bool) -> Array {
         hits_to_js(self.data.search(query, self.options, limit as usize, spans))
     }

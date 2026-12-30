@@ -13,6 +13,12 @@ const SCORE_FLOOR: f64 = 0.001;
 #[cfg(feature = "parallel")]
 const PARALLEL_FROM: usize = 4_000;
 
+type HitRef = (usize, usize, usize, usize, bool);
+type TermMatch = (f64, usize, Option<(usize, usize, usize, bool)>);
+type GroupMatch = (f64, usize, Vec<HitRef>);
+type BestGroup = (f64, usize, usize, Vec<HitRef>);
+type TokenKeyBest = (f64, usize, f32, Vec<(usize, usize, bool)>);
+
 #[derive(Clone, Copy)]
 pub struct FieldMeta {
     pub offset: u32,
@@ -579,8 +585,8 @@ impl IndexData {
         }
         let nk = self.num_keys;
         let mut write = 0usize;
-        for d in 0..self.num_docs {
-            if keep_doc[d] {
+        for (d, &keep) in keep_doc.iter().enumerate() {
+            if keep {
                 if write != d {
                     let src = d * nk;
                     let dst = write * nk;
@@ -831,7 +837,7 @@ impl IndexData {
         term: &SearchTerm,
         only_key: Option<usize>,
         o: Options,
-    ) -> Option<(f64, usize, Option<(usize, usize, usize, bool)>)> {
+    ) -> Option<TermMatch> {
         let key_start = only_key.unwrap_or(0);
         let key_end = only_key.map_or(self.num_keys, |k| k + 1);
 
@@ -887,7 +893,7 @@ impl IndexData {
         terms: &[SearchTerm],
         only_key: Option<usize>,
         o: Options,
-    ) -> Option<(f64, usize, Vec<(usize, usize, usize, usize, bool)>)> {
+    ) -> Option<GroupMatch> {
         let key_start = only_key.unwrap_or(0);
         let key_end = only_key.map_or(self.num_keys, |k| k + 1);
 
@@ -984,8 +990,8 @@ impl IndexData {
         groups: &[Vec<SearchTerm>],
         only_key: Option<usize>,
         o: Options,
-    ) -> Option<(f64, usize, usize, Vec<(usize, usize, usize, usize, bool)>)> {
-        let mut best: Option<(f64, usize, usize, Vec<(usize, usize, usize, usize, bool)>)> = None;
+    ) -> Option<BestGroup> {
+        let mut best: Option<BestGroup> = None;
         for (gi, terms) in groups.iter().enumerate() {
             let Some((score, extra, hits)) = self.eval_and_group(doc, terms, only_key, o) else {
                 continue;
@@ -1149,7 +1155,7 @@ impl IndexData {
 
             for k in 0..self.num_keys {
                 let w = self.weights[k];
-                let mut key_best: Option<(f64, usize, f32, Vec<(usize, usize, bool)>)> = None;
+                let mut key_best: Option<TokenKeyBest> = None;
                 for (vi, meta) in self.key_fields(doc, k).iter().enumerate() {
                     let mut weighted = 0.0f64;
                     let mut matched_cnt = 0usize;

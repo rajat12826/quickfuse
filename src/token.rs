@@ -10,6 +10,8 @@ pub struct Posting {
     pub value: u32,
 }
 
+type ExactSearchHit = (usize, f64, Vec<(usize, usize, String)>);
+
 #[derive(Clone, Default)]
 pub struct InvertedIndex {
     postings: HashMap<String, Vec<Posting>>,
@@ -142,6 +144,7 @@ impl InvertedIndex {
 
     /// Fast exact-only inverted index search (used when `threshold == 0`).
     /// Score follows Fuse.js convention: lower is better, in `[0.001, 1.0]`.
+    #[allow(clippy::too_many_arguments)]
     pub fn search_exact<F>(
         &self,
         raw_query_tokens: &[String],
@@ -153,7 +156,7 @@ impl InvertedIndex {
         field_norm_weight: f64,
         should_sort: bool,
         limit: usize,
-    ) -> Vec<(usize, f64, Vec<(usize, usize, String)>)>
+    ) -> Vec<ExactSearchHit>
     where
         F: Fn(usize, usize, usize) -> f64,
     {
@@ -217,7 +220,7 @@ impl InvertedIndex {
         }
 
         let need = unique.len();
-        let mut results: Vec<(usize, f64, Vec<(usize, usize, String)>)> = acc
+        let mut results: Vec<ExactSearchHit> = acc
             .into_iter()
             .filter_map(|(doc, a)| {
                 if match_all && a.matched_terms.len() < need {
